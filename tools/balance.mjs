@@ -1,8 +1,9 @@
 // Balance sweep: pass rate per shift for the autopilot and the human proxy at two skill levels,
 // plus how busy the dock gets (mean and peak trucks docked at once) and shift length.
 // node tools/balance.mjs [--seeds 1-12] [--shifts 1-6] [--drivers auto,0.8,0.6] [--root <dir with src/ and tools/>]
+import path from 'node:path'; import { pathToFileURL } from 'node:url';
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1] && !arr[i + 1].startsWith('--') ? arr[i + 1] : true]), a), []));
-const root = args.root ? new URL('file://' + args.root.replace(/\/?$/, '/')) : new URL('../', import.meta.url);
+const root = args.root ? pathToFileURL(path.resolve(args.root) + '/') : new URL('../', import.meta.url);
 const { newGame, step, SHIFTS } = await import(new URL('src/sim.js', root));
 const { createAutopilot } = await import(new URL('src/autopilot.js', root));
 const { humanDriver } = await import(new URL('tools/run.mjs', root));
@@ -24,7 +25,7 @@ export function play(shift, seed, driver, maxT = 1200) {
   return { pass: s.phase === 'done', t: s.t, full: s.trucksFull, total: s.trucksTotal, strikes: s.strikes, meanDocked: dockSum / Math.max(1, n), peak, honk1, bumps: s.stats.hardBumps, spills: s.stats.spills };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const t0 = Date.now();
   console.log(`seeds ${seeds[0]}-${seeds.at(-1)}${args.root ? '  root ' + args.root : ''}`);
   console.log('shift  ' + drivers.map(d => (d === 'auto' ? 'autopilot' : 'skill ' + d).padEnd(34)).join(''));

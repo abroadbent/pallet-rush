@@ -1,5 +1,6 @@
 // Headless runs: autopilot (or a seeded random driver) over shifts x seeds, with invariant checks.
 // node tools/run.mjs [--shifts 1-6] [--seeds 1-5] [--mode auto|human|fuzz] [--skill 0.7] [--json]
+import { pathToFileURL } from 'node:url';
 import { newGame, step, SHIFTS, W, H, forkFrame } from '../src/sim.js';
 import { createAutopilot } from '../src/autopilot.js';
 
@@ -58,7 +59,7 @@ export function runOne(shift, seed, mode = 'auto', maxT = 900, skill = 0.7) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const t0 = Date.now();
   const rows = [];
   for (const sh of shifts) for (const sd of seeds) rows.push(runOne(sh, sd, mode, 900, +(args.skill || 0.7)));

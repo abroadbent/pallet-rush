@@ -1,7 +1,7 @@
 // Cross-engine determinism: the same shift + seed + autopilot must give the identical run in Node and
 // in the browser (stepped through the window.PR test API). Compares a per-tick state hash.
 // BASE=http://localhost:8124/index.html node tools/xcheck.mjs [--cases 3:7,5:1,6:2] [--secs 240]
-import { createRequire } from 'node:module';
+import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url';
 import { newGame, step } from '../src/sim.js';
 import { createAutopilot } from '../src/autopilot.js';
 
@@ -38,4 +38,4 @@ export async function xcheck(log = console.log) {
   return bad;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.exit(await xcheck() ? 1 : 0);
+if (import.meta.url === pathToFileURL(process.argv[1]).href) process.exit(await xcheck() ? 1 : 0);
