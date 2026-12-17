@@ -146,6 +146,7 @@ function measureHud() {
   document.documentElement.style.setProperty('--hud', h + 'px');
   const touch = document.body.classList.contains('touch') && !$('hud').hidden;
   R.resize(h, touch ? Math.min(130, innerHeight * 0.18) : 0);
+  R.setAvoid(touch ? ['act', 'hornb'].map(id => { const r = $(id).getBoundingClientRect(); return { x0: r.left, x1: r.right, y0: r.top, y1: r.bottom }; }) : []);
 }
 let toastT = 0;
 function toast(text, ms = 1800) {

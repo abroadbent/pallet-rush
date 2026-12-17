@@ -539,8 +539,10 @@ export function createRenderer(canvas) {
       const wx = t.x, wy = H - 8;
       const sx = (wx - camX) * k + cw / 2, sy = (wy - camY) * k + inset + (ch - inset - insetB) / 2;
       const m = 26, bot = ch - insetB - m;
-      if (sx > m && sx < cw - m && sy > inset + m && sy < ch - m) continue;
-      const cx = clamp(sx, m, cw - m), cy = clamp(sy, inset + m, bot);
+      if (sx > m && sx < cw - m && sy > inset + m && sy < bot) continue;
+      let cx = clamp(sx, m, cw - m), cy = clamp(sy, inset + m, bot);
+      // keep clear of on-screen touch buttons: slide up above any button it lands on
+      for (const r of avoid) if (cx > r.x0 - 20 && cx < r.x1 + 20 && cy > r.y0 - 20 && cy < r.y1 + 20) cy = r.y0 - 24;
       const ang = Math.atan2(sy - cy, sx - cx);
       c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.translate(cx, cy);
       const col = t.state === 'docked' && t.left < 10 ? '#ff4a3d' : f.carry ? '#3fd16b' : '#ffd23f';
@@ -719,8 +721,9 @@ export function createRenderer(canvas) {
 
   function prev(s) { const f = s.fork; f.px = f.x; f.py = f.y; f.pa = f.a; }
 
+  let avoid = [];
   return {
-    resize, draw, fx, prev,
+    resize, draw, fx, prev, setAvoid(rs) { avoid = rs || []; },
     get follow() { return follow; }, get scale() { return k; },
     worldToScreen: (x, y) => ({ x: (x - camX) * k + cw / 2, y: (y - camY) * k + inset + (ch - inset - insetB) / 2 }),
     loadAnim(s, e) { const t = s.trucks.find(t => t.id === e.truck); if (t) { (t._anim ||= {})[e.slot] = lastT; } },
