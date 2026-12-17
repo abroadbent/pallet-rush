@@ -244,7 +244,10 @@ function frame(nowMs) {
   if (s) {
     R.draw(s, { now, alpha: clockPaused ? 1 : Math.min(1, acc / TICK), debug: url.debug, path: url.debug ? ap.debug().path : null, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches });
     if (!attract) updateHud();
-    A.update({ speed: s.fork.fwd, throttle: 0, active: screen === 'play' && !clockPaused && !attract && s.phase === 'play', scrape: 0 });
+    const live = screen === 'play' && !clockPaused && !attract && s.phase === 'play';
+    A.update({ speed: s.fork.fwd, throttle: 0, active: live, scrape: 0 });
+    A.music(live && !stepping);
+    if (live) { let m = 99; for (const t of s.trucks) if (t.state === 'docked') m = Math.min(m, t.left); A.musicHeat(m < 5 ? 1 : m < 10 ? 0.75 : m < 20 ? 0.35 : 0.1 + Math.min(0.3, s.trucks.length * 0.06)); }
   }
   updateTip();
   if (url.debug && s) {
@@ -278,6 +281,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' || e.code === 'KeyP') { screen === 'play' ? pause() : screen === 'pause' ? resume() : null; }
   if (e.code === 'Backquote') { auto = !auto; toast(auto ? 'Autopilot on' : 'Autopilot off'); }
   if (e.code === 'KeyM') { A.setMuted(!A.muted); $('bMute').innerHTML = SPK(!A.muted); }
+  if (e.code === 'KeyN') { A.setMusic(!A.musicEnabled); toast(A.musicEnabled ? 'Music on' : 'Music off'); }
   if (e.code === 'KeyR' && (screen === 'play' || screen === 'results') && s && !attract) startShift(s.shift, undefined, { auto });
   if ((e.code === 'Enter' || e.code === 'Space') && screen === 'brief') { e.preventDefault(); $('bGo').click(); }
   if (e.code === 'Enter' && screen === 'results') { e.preventDefault(); (!$('rNext').hidden ? $('rNext') : $('rRetry')).click(); }

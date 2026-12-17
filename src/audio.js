@@ -107,8 +107,58 @@ export function createAudio() {
     win() { sfx.jingle(); const t = now() + 0.4; [523, 659, 784, 1047, 1319].forEach((f, i) => tone('triangle', f, f, 0.4, 0.12, t + i * 0.09)); },
   };
 
+  // ------------------------------------------------ music: a small sequencer, scheduled ahead on the audio clock
+  // Original ostinato in G minor over Gm - Eb - Cm - D, with bass, hats and sleigh bells. Tempo and density follow the pressure.
+  const mus = { on: false, next: 0, step: 0, timer: 0, heat: 0, gain: null, enabled: true };
+  try { mus.enabled = localStorage.getItem('pr.music') !== '0'; } catch { }
+  const N = n => 440 * Math.pow(2, (n - 69) / 12);
+  const BASS = [43, 39, 36, 38];                 // G2 Eb2 C2 D2
+  const ARP = [[67, 70, 74, 70], [67, 70, 75, 70], [67, 72, 75, 72], [66, 69, 74, 69]];
+  const HOOK = [79, 78, 79, 74, 79, 78, 79, 75, 79, 77, 79, 72, 78, 76, 78, 74];
+  function note(type, f, t, dur, vol, dest) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function hat(t, vol, dest, f = 8000) {
+    const n = ac.createBufferSource(), hp = ac.createBiquadFilter(), g = ac.createGain();
+    n.buffer = noiseBuf; hp.type = 'highpass'; hp.frequency.value = f;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+    n.connect(hp); hp.connect(g); g.connect(dest); n.start(t, Math.random()); n.stop(t + 0.06);
+  }
+  function schedule() {
+    if (!mus.on || !ac) return;
+    const bpm = 128 + mus.heat * 34, st = 60 / bpm / 2; // eighth notes
+    while (mus.next < ac.currentTime + 0.14) {
+      const t = mus.next, i = mus.step, bar = (i >> 3) % 4, e = i % 8, D = mus.gain;
+      if (e % 2 === 0) note('triangle', N(BASS[bar] + (e === 4 && mus.heat > 0.3 ? 12 : 0)), t, st * 1.7, 0.2, D);
+      note('square', N(ARP[bar][e % 4] - 12), t, st * 0.8, 0.028 + mus.heat * 0.02, D);
+      if ((i >> 5) % 2 === 1 || mus.heat > 0.5) note('triangle', N(HOOK[i % 16]), t, st * 0.9, 0.05, D);
+      hat(t, e % 2 ? 0.05 : 0.025 + mus.heat * 0.03, D);
+      if (e === 2 || e === 6 || (mus.heat > 0.6 && e % 2)) hat(t, 0.06, D, 6500);
+      if (e === 4) { note('sine', 70, t, 0.12, 0.25, D); }
+      mus.next += st; mus.step++;
+    }
+  }
+  function musicStart() {
+    if (!ac || mus.on || !mus.enabled) return;
+    mus.gain = ac.createGain(); mus.gain.gain.value = 0.0001; mus.gain.connect(master);
+    mus.gain.gain.setTargetAtTime(0.55, ac.currentTime, 0.4);
+    mus.on = true; mus.next = ac.currentTime + 0.05; mus.step = 0;
+    mus.timer = setInterval(schedule, 40);
+  }
+  function musicStop() {
+    if (!mus.on) return; mus.on = false; clearInterval(mus.timer);
+    const g = mus.gain; g.gain.setTargetAtTime(0.0001, ac.currentTime, 0.15); setTimeout(() => g.disconnect(), 800);
+  }
+
   return {
     init,
+    music(on) { on ? musicStart() : musicStop(); },
+    musicHeat(h) { mus.heat += (Math.max(0, Math.min(1, h)) - mus.heat) * 0.05; },
+    get musicEnabled() { return mus.enabled; },
+    setMusic(v) { mus.enabled = v; try { localStorage.setItem('pr.music', v ? '1' : '0'); } catch { } if (!v) musicStop(); },
     get ready() { return !!ac; },
     get muted() { return muted; },
     setMuted(m) { muted = m; try { localStorage.setItem('pr.muted', m ? '1' : '0'); } catch { } if (master) master.gain.setTargetAtTime(m ? 0 : 0.8, now(), 0.05); },
