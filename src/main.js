@@ -367,7 +367,13 @@ function scrapeOf(s) {
 }
 function tick(inp) {
   R.prev(s);
-  const input = inp || (auto || attract ? ap.update(s) : I.read(s));
+  let input = inp;
+  if (!input) {
+    const mine = attract ? null : I.read(s);
+    // Driving while the autopilot has the wheel takes it back: stick, keys, pad or the action button.
+    if (auto && mine && (Math.abs(mine.throttle) > 0.25 || Math.abs(mine.steer) > 0.25 || mine.action)) takeWheel();
+    input = auto || attract ? ap.update(s) : mine;
+  }
   lastInput = input;
   step(s, input);
   // trucks pull away 0.6 s into leaving, on the sim clock (pauses and fast-forward stay in step)
@@ -438,7 +444,8 @@ $('pResume').onclick = () => resume();
 // Restart, Retry and R all replay the same orders (same seed) so a shift can be practised; New orders rolls a new seed.
 const retry = () => startShift(s.shift, s.seed, { auto });
 $('pRestart').onclick = retry;
-$('pAuto').onclick = () => { auto = !auto; $('pAuto').textContent = auto ? 'Take the wheel back' : 'Let autopilot drive'; resume(); toast(auto ? 'Autopilot is driving. Press ` or pause to take over.' : 'You have the wheel.'); };
+function takeWheel() { auto = false; ap.reset(); $('pAuto').textContent = 'Let autopilot drive'; writePlayURL(); toast('You have the wheel.'); }
+$('pAuto').onclick = () => { if (auto) { takeWheel(); resume(); return; } auto = true; $('pAuto').textContent = 'Take the wheel back'; resume(); toast('Autopilot is driving. Drive or press ` to take over.'); };
 $('pMenu').onclick = () => { setScreen('title'); startAttract(); };
 $('rMenu').onclick = () => { setScreen('title'); startAttract(); };
 
@@ -459,7 +466,7 @@ addEventListener('keydown', e => {
     else if (e.code === 'Escape' && screen === 'brief') $('bBack').click();
     else if (e.code === 'Escape' && screen === 'results') $('rMenu').click();
   }
-  if (e.code === 'Backquote') { auto = !auto; toast(auto ? 'Autopilot on' : 'Autopilot off'); }
+  if (e.code === 'Backquote') { if (auto) takeWheel(); else { auto = true; writePlayURL(); toast('Autopilot on. Drive to take over.'); } }
   if (e.code === 'KeyM') { A.setMuted(!A.muted); $('bMute').innerHTML = SPK(!A.muted); }
   if (e.code === 'KeyN' && screen !== 'results') { A.setMusic(!A.musicEnabled); toast(A.musicEnabled ? 'Music on' : 'Music off'); }
   if (e.code === 'KeyR' && (screen === 'play' || screen === 'results') && s && !attract) retry();
