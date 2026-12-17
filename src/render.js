@@ -14,7 +14,7 @@ const PATHS = Object.fromEntries(Object.entries(ICONS).map(([k, d]) => [k, new P
 
 const VIEW = { x0: -26, y0: -26, x1: W + 26, y1: H + 200 };
 VIEW.w = VIEW.x1 - VIEW.x0; VIEW.h = VIEW.y1 - VIEW.y0;
-const FIT_H = H + 120 - VIEW.y0; // how much of the yard we insist on fitting
+const FIT_H = H + 78 - VIEW.y0; // how much of the yard we insist on fitting (first rows of each trailer)
 
 const C = {
   floor: '#a29d93', yard: '#252a33', snow: '#e9eef5', wall: '#5d6168', wallTop: '#7b8088',
@@ -35,8 +35,9 @@ export function createRenderer(canvas) {
   for (let i = 0; i < 160; i++) snow.push({ x: Math.random() * (W + 80) - 40, y: H + Math.random() * 200, v: 12 + Math.random() * 22, r: 0.6 + Math.random() * 1.6, ph: Math.random() * 6 });
 
   function resize(insetTop = 0, insetBottom = 0) {
-    dpr = Math.min(window.devicePixelRatio || 1, 3);
     cw = canvas.clientWidth; ch = canvas.clientHeight; inset = insetTop; insetB = insetBottom;
+    // cap the backing store: past ~5 megapixels a canvas game gets fill-rate bound on laptops and phones
+    dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(5.2e6 / Math.max(1, cw * ch)));
     canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
     const avH = Math.max(100, ch - inset - insetB);
     const fit = Math.min(cw / (VIEW.w - 20), avH / FIT_H);
@@ -48,6 +49,17 @@ export function createRenderer(canvas) {
   }
 
   // ------------------------------------------------ helpers
+  const glows = new Map();
+  function glow(col, r) { // radial glow as a cached sprite; gradients per frame are slow on software canvases
+    const key = col + r;
+    if (!glows.has(key)) {
+      const cv = document.createElement('canvas'), n = Math.ceil(r * 2 * 3); cv.width = cv.height = n;
+      const c = cv.getContext('2d'), g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+      g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, n, n);
+      glows.set(key, cv);
+    }
+    return glows.get(key);
+  }
   function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
   function icon(c, name, x, y, size, color) {
     c.save(); c.translate(x - size / 2, y - size / 2); c.scale(size / 24, size / 24);
@@ -137,6 +149,15 @@ export function createRenderer(canvas) {
     const vg = c.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(10,12,20,.32)');
     c.fillStyle = vg; c.fillRect(0, 0, W, H);
+    // ice (static per shift)
+    for (const p of s.ice) {
+      const g = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.rx);
+      g.addColorStop(0, 'rgba(215,236,255,.62)'); g.addColorStop(0.75, 'rgba(200,228,252,.48)'); g.addColorStop(1, 'rgba(200,228,252,0)');
+      c.save(); c.translate(p.x, p.y); c.scale(1, p.ry / p.rx); c.translate(-p.x, -p.y);
+      c.fillStyle = g; c.beginPath(); c.arc(p.x, p.y, p.rx, 0, 7); c.fill(); c.restore();
+      c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 0.8;
+      for (let i = 0; i < 4; i++) { const a = i * 1.7 + p.x; c.beginPath(); c.moveTo(p.x + Math.cos(a) * p.rx * 0.3, p.y + Math.sin(a) * p.ry * 0.3); c.lineTo(p.x + Math.cos(a) * p.rx * 0.6, p.y + Math.sin(a) * p.ry * 0.5); c.stroke(); }
+    }
     // painted safety lines in front of rack faces
     c.fillStyle = C.line;
     for (const r of s.racks) {
@@ -378,8 +399,7 @@ export function createRenderer(canvas) {
       else col = '#ff4a3d';
       c.fillStyle = '#111'; rr(c, x - DOOR_W / 2 - 22, H + 1, 16, 10, 2); c.fill();
       c.fillStyle = col; c.beginPath(); c.arc(x - DOOR_W / 2 - 14, H + 6, 3.2, 0, 7); c.fill();
-      const g = c.createRadialGradient(x - DOOR_W / 2 - 14, H + 2, 0, x - DOOR_W / 2 - 14, H + 2, 26);
-      g.addColorStop(0, col + '55'); g.addColorStop(1, col + '00'); c.fillStyle = g; c.fillRect(x - DOOR_W / 2 - 40, H - 24, 52, 30);
+      c.drawImage(glow(col + '55', 26), x - DOOR_W / 2 - 40, H - 24, 52, 52);
       if (t && t.state === 'docked') {
         c.fillStyle = '#0b0c0e'; rr(c, x + DOOR_W / 2 + 6, H + 0.5, 24, 11, 2); c.fill();
         c.font = '700 10px "Barlow Condensed", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -399,9 +419,7 @@ export function createRenderer(canvas) {
       if ([190, 437, 683, 930].some(dx => Math.abs(dx - x) < 36)) continue;
       const col = LIGHTS[i % LIGHTS.length], tw = 0.55 + 0.45 * Math.sin(now * 2.2 + i * 1.7);
       const by = y - 3;
-      const g = c.createRadialGradient(x, by, 0, x, by, 9);
-      g.addColorStop(0, col + 'aa'); g.addColorStop(1, col + '00');
-      c.globalAlpha = tw; c.fillStyle = g; c.fillRect(x - 9, by - 9, 18, 18);
+      c.globalAlpha = tw; c.drawImage(glow(col + 'aa', 9), x - 9, by - 9, 18, 18);
       c.globalAlpha = 1; c.fillStyle = col; c.beginPath(); c.arc(x, by, 1.8, 0, 7); c.fill();
     }
     // wreath over the middle wall
@@ -574,16 +592,6 @@ export function createRenderer(canvas) {
     markFade += dtR;
     if (markFade > 1.5) { markFade = 0; mctx.save(); mctx.globalCompositeOperation = 'destination-out'; mctx.fillStyle = 'rgba(0,0,0,.05)'; mctx.fillRect(0, 0, W, H); mctx.restore(); }
     ctx.drawImage(marks, 0, 0, W, H);
-
-    // ice
-    for (const p of s.ice) {
-      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.rx);
-      g.addColorStop(0, 'rgba(215,236,255,.62)'); g.addColorStop(0.75, 'rgba(200,228,252,.48)'); g.addColorStop(1, 'rgba(200,228,252,0)');
-      ctx.save(); ctx.translate(p.x, p.y); ctx.scale(1, p.ry / p.rx); ctx.translate(-p.x, -p.y);
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, p.rx, 0, 7); ctx.fill(); ctx.restore();
-      ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 0.8;
-      for (let i = 0; i < 4; i++) { const a = i * 1.7 + p.x; ctx.beginPath(); ctx.moveTo(p.x + Math.cos(a) * p.rx * 0.3, p.y + Math.sin(a) * p.ry * 0.3); ctx.lineTo(p.x + Math.cos(a) * p.rx * 0.6, p.y + Math.sin(a) * p.ry * 0.5); ctx.stroke(); }
-    }
 
     // trucks then door hardware (trucks live outside the wall)
     ctx.save(); ctx.beginPath(); ctx.rect(VIEW.x0, H + 12, VIEW.w, 400); ctx.clip();
