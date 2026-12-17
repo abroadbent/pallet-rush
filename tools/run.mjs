@@ -1,5 +1,5 @@
 // Headless runs: autopilot (or a seeded random driver) over shifts x seeds, with invariant checks.
-// node tools/run.mjs [--shifts 1-6] [--seeds 1-5] [--mode auto|fuzz] [--json] [--trace 3:7]
+// node tools/run.mjs [--shifts 1-6] [--seeds 1-5] [--mode auto|human|fuzz] [--skill 0.7] [--json]
 import { newGame, step, SHIFTS, W, H, forkFrame } from '../src/sim.js';
 import { createAutopilot } from '../src/autopilot.js';
 
@@ -17,14 +17,30 @@ function fuzzDriver(seed) {
   };
 }
 
-export function runOne(shift, seed, mode = 'auto', maxT = 900) {
+// A rough human stand-in: the autopilot with slower hands. Throttle capped, a reaction lag on every
+// control, a pause to read the board after each lift or load, and fumbled alignments now and then.
+export function humanDriver(ap, skill = 0.7, seed = 1) {
+  let a = seed * 7919 + 13;
+  const r = () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const lagT = Math.round((1 - skill) * 30), queue = [];
+  let think = 0;
+  return s => {
+    let inp = ap.update(s);
+    if (think > 0) { think--; inp = { throttle: 0, steer: 0, action: false, horn: false }; }
+    else if (inp.action) { if (r() < (1 - skill) * 0.5) inp = { ...inp, action: false }; else think = Math.round(60 * (1 - skill) * 1.6); }
+    queue.push({ throttle: inp.throttle * (0.55 + 0.45 * skill), steer: inp.steer, action: inp.action, horn: inp.horn });
+    return queue.length > lagT ? queue.shift() : { throttle: 0, steer: 0 };
+  };
+}
+
+export function runOne(shift, seed, mode = 'auto', maxT = 900, skill = 0.7) {
   const s = newGame(shift, seed);
   const ap = createAutopilot();
-  const fz = fuzzDriver(seed);
+  const fz = fuzzDriver(seed), hu = humanDriver(ap, skill, seed);
   const ev = {}; const problems = [];
   let lastPhase = s.phase;
   while (s.phase === 'play' && s.t < maxT) {
-    const inp = mode === 'auto' ? ap.update(s) : fz();
+    const inp = mode === 'auto' ? ap.update(s) : mode === 'human' ? hu(s) : fz();
     step(s, inp);
     for (const e of s.events.splice(0)) ev[e.type] = (ev[e.type] || 0) + 1;
     const f = s.fork;
@@ -45,7 +61,7 @@ export function runOne(shift, seed, mode = 'auto', maxT = 900) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const t0 = Date.now();
   const rows = [];
-  for (const sh of shifts) for (const sd of seeds) rows.push(runOne(sh, sd, mode));
+  for (const sh of shifts) for (const sd of seeds) rows.push(runOne(sh, sd, mode, 900, +(args.skill || 0.7)));
   if (args.json) { console.log(JSON.stringify(rows, null, 1)); }
   else {
     console.log('shift seed phase   t   score full/tot strk load bump hard spill viol rej miss pen stuck give problems');

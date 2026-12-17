@@ -12,7 +12,7 @@ export const ICONS = {
 };
 const PATHS = Object.fromEntries(Object.entries(ICONS).map(([k, d]) => [k, new Path2D(d)]));
 
-const VIEW = { x0: -26, y0: -26, x1: W + 26, y1: H + 200 };
+const VIEW = { x0: -26, y0: -26, x1: W + 26, y1: H + 270 };
 VIEW.w = VIEW.x1 - VIEW.x0; VIEW.h = VIEW.y1 - VIEW.y0;
 const FIT_H = H + 78 - VIEW.y0; // how much of the yard we insist on fitting (first rows of each trailer)
 
@@ -32,6 +32,7 @@ export function createRenderer(canvas) {
   let shake = 0, flash = 0, lastT = 0, gameKey = null;
   const lastWheels = { l: null, r: null };
 
+  const bgSnow = Array.from({ length: 140 }, () => ({ x: Math.random() * 2000, y: Math.random() * 1200, v: 14 + Math.random() * 26, r: 1 + Math.random() * 2, a: 0.25 + Math.random() * 0.45, ph: Math.random() * 6 }));
   for (let i = 0; i < 160; i++) snow.push({ x: Math.random() * (W + 80) - 40, y: H + Math.random() * 200, v: 12 + Math.random() * 22, r: 0.6 + Math.random() * 1.6, ph: Math.random() * 6 });
 
   function resize(insetTop = 0, insetBottom = 0) {
@@ -112,7 +113,7 @@ export function createRenderer(canvas) {
     c.scale(pk, pk); c.translate(-VIEW.x0, -VIEW.y0);
     // yard
     c.fillStyle = C.yard; c.fillRect(VIEW.x0, H, VIEW.w, VIEW.y1 - H);
-    for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`; c.fillRect(VIEW.x0 + Math.random() * VIEW.w, H + Math.random() * 200, 1.5, 1.5); }
+    for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`; c.fillRect(VIEW.x0 + Math.random() * VIEW.w, H + Math.random() * 270, 1.5, 1.5); }
     // snow along the wall and in drifts
     for (let i = 0; i < 70; i++) {
       const x = VIEW.x0 + Math.random() * VIEW.w, y = H + 12 + Math.random() * 18 + (Math.random() < 0.3 ? Math.random() * 160 : 0);
@@ -429,7 +430,7 @@ export function createRenderer(canvas) {
   }
 
   function worker(c, w, now, s) {
-    c.save(); c.translate(w.x, w.y);
+    c.save(); c.translate(w.x, w.y); c.scale(1.3, 1.3);
     const down = w.down > 0;
     c.rotate((w.dir ?? 0) + (down ? Math.PI / 2 : 0));
     c.fillStyle = 'rgba(0,0,0,.3)'; c.beginPath(); c.ellipse(1.5, 2, 8, 6, 0, 0, 7); c.fill();
@@ -575,7 +576,13 @@ export function createRenderer(canvas) {
     const ox = Math.round((cw / 2 - camX * k + shx) * dpr), oy = Math.round((midY - camY * k + shy) * dpr);
     const kk = k * dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#10141c'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // night lot around the building, with screen-space snowfall so wide screens aren't dead margins
+    ctx.fillStyle = '#151b27'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!o.reduced) for (const p of bgSnow) {
+      p.y += p.v * dtR; p.x += (Math.sin(now * 0.7 + p.ph) * 8 + 5) * dtR;
+      if (p.y > ch + 4) { p.y = -4; p.x = Math.random() * cw; } if (p.x > cw + 4) p.x = -4;
+      ctx.fillStyle = `rgba(230,238,250,${p.a})`; ctx.fillRect(p.x * dpr, p.y * dpr, p.r * dpr, p.r * dpr);
+    }
     ctx.setTransform(kk, 0, 0, kk, ox, oy);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(stat, VIEW.x0, VIEW.y0, VIEW.w, VIEW.h);
