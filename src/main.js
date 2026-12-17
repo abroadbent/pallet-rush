@@ -56,7 +56,7 @@ function setScreen(name) {
 
 function startShift(n, seed, opts = {}) {
   s = newGame(n, seed ?? ((Date.now() % 100000) | 0));
-  ap = createAutopilot(); ap.reset();
+  ap = createAutopilot(); ap.reset(); I.clear();
   auto = !!opts.auto; attract = !!opts.attract; resultsShown = false; acc = 0; log.length = 0;
   tutorial = s.shift === 1 && !attract && !(prog.best[1]?.stars) ? 1 : 0;
   R.prev(s);

@@ -617,10 +617,21 @@ export function createRenderer(canvas) {
     const want = wanted(s);
     const pulse = 0.5 + 0.5 * Math.sin(now * 5);
     if (!f.carry) {
+      const nearest = {};
       for (const sl of s.slots) if (sl.has && sl.sku in want) {
         const urgent = want[sl.sku] < 12;
-        ctx.strokeStyle = urgent ? `rgba(255,90,70,${0.5 + 0.5 * pulse})` : `rgba(255,255,255,${0.35 + 0.45 * pulse})`;
-        ctx.lineWidth = 1.6; ctx.strokeRect(sl.cx - 12.5, sl.cy - 12.5, 25, 25);
+        ctx.strokeStyle = urgent ? `rgba(255,90,70,${0.55 + 0.45 * pulse})` : `rgba(255,236,150,${0.45 + 0.5 * pulse})`;
+        ctx.lineWidth = 3; ctx.strokeRect(sl.cx - 13.5, sl.cy - 13.5, 27, 27);
+        const ax = sl.fx + sl.nx * 40, d = Math.hypot(ax - f.x, sl.fy - f.y);
+        if (!nearest[sl.sku] || d < nearest[sl.sku].d) nearest[sl.sku] = { d, sl };
+      }
+      for (const { sl } of Object.values(nearest)) {
+        // bouncing chevron in the aisle, pointing at the closest pallet of each SKU a truck wants
+        const bob = Math.sin(now * 7) * 3, x = sl.fx + sl.nx * (20 + bob), y = sl.fy;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(sl.nx > 0 ? Math.PI : 0); ctx.scale(1.5, 1.5);
+        ctx.fillStyle = want[sl.sku] < 12 ? '#ff5a46' : '#ffe066'; ctx.strokeStyle = 'rgba(10,12,18,.8)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(-7, -7); ctx.lineTo(1, 0); ctx.lineTo(-7, 7); ctx.lineTo(-7, 3); ctx.lineTo(-3, 0); ctx.lineTo(-7, -3); ctx.closePath();
+        ctx.stroke(); ctx.fill(); ctx.restore();
       }
     } else {
       for (const t of s.trucks) if ((t.state === 'docked' || t.state === 'arriving') && remaining(t).includes(f.carry.sku)) {
@@ -633,8 +644,9 @@ export function createRenderer(canvas) {
     }
 
     // rack pallets + restock
+    const anyWant = !f.carry && Object.keys(want).length > 0;
     for (const sl of s.slots) {
-      if (sl.has) pallet(ctx, sl.cx, sl.cy, 0, sl.sku, 0);
+      if (sl.has) pallet(ctx, sl.cx, sl.cy, 0, sl.sku, 0, anyWant && !(sl.sku in want) ? 0.55 : 1);
       else if (sl.restock > 0) {
         const u = 1 - (sl.restock - s.t) / 20;
         ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1.4;
