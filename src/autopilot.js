@@ -226,8 +226,20 @@ export function createAutopilot() {
     if (st.mode === 'act') {
       // one tick after pressing: did it work?
       const ok = g.kind === 'dock' ? !f.carry || f.carry.sku !== st.carrySku : !!f.carry;
-      if (!ok) { st.retries++; } else st.retries = 0;
-      st.mode = 'backout'; st.timer = 1.6;
+      if (!ok) { st.retries++; st.backA = null; } else {
+        st.retries = 0;
+        // decide where we're heading next so we can back out in a J-turn that points the forks that way
+        const nx = choose(s), goal = nx && nx.F ? poseAt(nx, nx.pre) : null;
+        st.backA = null;
+        if (goal) {
+          const dx = goal.x - f.x, dy = goal.y - f.y, L = Math.hypot(dx, dy) || 1;
+          const opts = [[-g.n.y, g.n.x], [g.n.y, -g.n.x], [g.n.x, g.n.y]];
+          let best = null, bd = -2;
+          for (const [ox, oy] of opts) { const d = (ox * dx + oy * dy) / L; if (d > bd) { bd = d; best = [ox, oy]; } }
+          st.backA = Math.atan2(best[1], best[0]);
+        }
+      }
+      st.mode = 'backout'; st.timer = 2.4;
     }
     if ((st.mode === 'go' || st.mode === 'approach') && !valid(s, g)) st.mode = 'plan';
     if (st.mode === 'idle') { if (st.timer <= 0) st.mode = 'plan'; return out; }
@@ -255,11 +267,19 @@ export function createAutopilot() {
     }
 
     if (st.mode === 'backout') {
+      const proj = g && g.n ? (f.x - g.F.x) * g.n.x + (f.y - g.F.y) * g.n.y : 99;
+      const clearAt = (g && g.final || 4) + 20, far = g && g.kind === 'dock' ? 120 : 74;
+      if (st.backA != null && proj > clearAt) {
+        // J-turn: keep reversing and swing the tail so the forks end up pointing at the next job
+        const err = wrapA(st.backA - f.a);
+        out.throttle = -0.8; out.steer = clamp(-err * 2.2, -1, 1) * (Math.abs(err) > 0.12 ? 1 : 0.5);
+        if (Math.abs(err) < 0.3 || proj > far || st.timer <= 0) { out.throttle = 0.3; st.mode = 'plan'; st.backA = null; }
+        return out;
+      }
       const tgtA = g && g.n ? Math.atan2(-g.n.y, -g.n.x) : f.a;
       const err = wrapA(tgtA - f.a);
-      out.throttle = -0.75; out.steer = clamp(-err * 3, -1, 1);
-      const proj = g && g.n ? (f.x - g.F.x) * g.n.x + (f.y - g.F.y) * g.n.y : 99;
-      if (proj > (g && g.kind === 'dock' ? 70 : 54) || st.timer <= 0) { out.throttle = 0; st.mode = 'plan'; }
+      out.throttle = -0.8; out.steer = clamp(-err * 3, -1, 1);
+      if ((st.backA == null && proj > (g && g.kind === 'dock' ? 70 : 54)) || st.timer <= 0) { out.throttle = 0; st.mode = 'plan'; st.backA = null; }
       return out;
     }
 
@@ -276,12 +296,12 @@ export function createAutopilot() {
         const a0 = Math.atan2(p[st.pi].y - f.y, p[st.pi].x - f.x), a1 = Math.atan2(p[st.pi + 1].y - p[st.pi].y, p[st.pi + 1].x - p[st.pi].x);
         bend = Math.abs(wrapA(a1 - a0)) * clamp(1 - Math.hypot(p[st.pi].x - f.x, p[st.pi].y - f.y) / 120, 0, 1);
       }
-      let vT = Math.min(150, Math.sqrt(2 * 380 * dEnd) + 18, 150 - bend * 70, 150 - Math.abs(r.steer) * 80);
+      let vT = Math.min(150, Math.sqrt(2 * 380 * dEnd) + 18, Math.max(55, 150 - bend * 60), 150 - Math.abs(r.steer) * 80);
       vT = Math.min(vT, Math.sqrt(2 * (s.ice.length ? 200 : 380) * Math.max(0, dEnd - 10)) + 30);
       if (f.ice) vT = Math.min(vT, 75);
-      if (r.behind) vT = 26; else vT = Math.min(vT, 150 - r.ang * 150);
+      if (r.behind) vT = 34; else vT = Math.min(vT, Math.max(34, 150 - r.ang * 150));
       if (slow) vT = Math.min(vT, 24);
-      vT = Math.max(vT, 20);
+      vT = Math.max(vT, 22);
       out.steer = r.steer; out.throttle = vT / (f.carry ? 135 : 150);
       // progress watchdog: shoving against something, or not getting anywhere
       if (out.throttle > 0.4 && Math.abs(f.fwd) < 12) st.push = (st.push || 0) + 1 / 60; else st.push = 0;
