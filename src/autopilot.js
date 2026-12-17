@@ -1,13 +1,13 @@
 // Autopilot: plays through the same input interface a person uses ({throttle, steer, action, horn}).
 // Deterministic: reads only sim state. Used for demos, playtesting and balance runs.
-import { W, H, FL, clamp, wrapA, forkFrame, remaining } from './sim.js';
+import { W, H, FL, clamp, wrapA, forkFrame, remaining, actionOutcome, dsin, dcos, datan, datan2, dhypot } from './sim.js';
 
 const CELL = 8, COLS = Math.ceil(W / CELL), ROWS = Math.ceil(H / CELL);
 const CLEAR = 15;
 
 function boxDist(x, y, b) {
   const dx = Math.max(b.x - x, 0, x - (b.x + b.w)), dy = Math.max(b.y - y, 0, y - (b.y + b.h));
-  return Math.hypot(dx, dy);
+  return dhypot(dx, dy);
 }
 
 function buildGrid(s) {
@@ -82,7 +82,7 @@ export function createAutopilot() {
     pts[pts.length - 1] = { x: gx, y: gy };
     // string-pull with a generous clearance so the tail does not clip corners
     const clear = (a, b) => {
-      const L = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(L / 4);
+      const L = dhypot(b.x - a.x, b.y - a.y), n = Math.ceil(L / 4);
       for (let k = 1; k < n; k++) { const x = a.x + (b.x - a.x) * k / n, y = a.y + (b.y - a.y) * k / n; const [i, j] = cellOf(x, y); if (grid.dist[j * COLS + i] < 24 || blocked(i, j)) return false; }
       return true;
     };
@@ -105,7 +105,7 @@ export function createAutopilot() {
       // approach from the side with most room
       let best = null;
       for (let k = 0; k < 4; k++) {
-        const ea = p.a + k * Math.PI / 2, ex = Math.cos(ea), ey = Math.sin(ea);
+        const ea = p.a + k * Math.PI / 2, ex = dcos(ea), ey = dsin(ea);
         const ax = p.x - ex * 60, ay = p.y - ey * 60;
         const [i, j] = cellOf(ax, ay);
         const room = ax > 20 && ax < W - 20 && ay > 20 && ay < H - 20 ? grid.dist[j * COLS + i] : 0;
@@ -158,12 +158,12 @@ export function createAutopilot() {
     for (let k = Math.max(0, from - 1); k < Math.min(path.length - 1, from + 3); k++) {
       const a = path[k], b = path[k + 1], vx = b.x - a.x, vy = b.y - a.y, L2 = vx * vx + vy * vy || 1;
       const t = clamp(((f.x - a.x) * vx + (f.y - a.y) * vy) / L2, 0, 1);
-      const d = Math.hypot(a.x + vx * t - f.x, a.y + vy * t - f.y);
+      const d = dhypot(a.x + vx * t - f.x, a.y + vy * t - f.y);
       if (d < bd) { bd = d; bi = k; bt = t; }
     }
     let rem = ld, k = bi, t = bt, tx = path[path.length - 1].x, ty = path[path.length - 1].y;
     while (k < path.length - 1) {
-      const a = path[k], b = path[k + 1], L = Math.hypot(b.x - a.x, b.y - a.y), left = L * (1 - t);
+      const a = path[k], b = path[k + 1], L = dhypot(b.x - a.x, b.y - a.y), left = L * (1 - t);
       if (left >= rem) { const u = t + rem / (L || 1); tx = a.x + (b.x - a.x) * u; ty = a.y + (b.y - a.y) * u; break; }
       rem -= left; k++; t = 0;
     }
@@ -171,7 +171,7 @@ export function createAutopilot() {
     return steerTo(f, tx, ty);
   }
   function steerTo(f, tx, ty) {
-    const c = Math.cos(f.a), sn = Math.sin(f.a);
+    const c = dcos(f.a), sn = dsin(f.a);
     const dx = tx - f.x, dy = ty - f.y;
     const lx = dx * c + dy * sn, ly = -dx * sn + dy * c;
     const d2 = Math.max(1, lx * lx + ly * ly);
@@ -179,8 +179,8 @@ export function createAutopilot() {
     const dmax = 1.08 - 0.66 * Math.min(1, sp / 150);
     if (lx < 0) return { steer: Math.sign(ly || 1), behind: true, lx, ly };
     const k = 2 * ly / d2;
-    if (Math.abs(Math.atan2(ly, lx)) > 1.1) return { steer: Math.sign(ly), behind: false, lx, ly, ang: Math.abs(Math.atan2(ly, lx)) };
-    return { steer: clamp(Math.atan(k * FL.wb) / dmax, -1, 1), behind: false, lx, ly, ang: Math.abs(Math.atan2(ly, lx)) };
+    if (Math.abs(datan2(ly, lx)) > 1.1) return { steer: Math.sign(ly), behind: false, lx, ly, ang: Math.abs(datan2(ly, lx)) };
+    return { steer: clamp(datan(k * FL.wb) / dmax, -1, 1), behind: false, lx, ly, ang: Math.abs(datan2(ly, lx)) };
   }
 
   function plan(s) {
@@ -208,7 +208,7 @@ export function createAutopilot() {
   }
 
   function nearWorker(s) {
-    const f = s.fork, c = Math.cos(f.a) * Math.sign(f.fwd || 1), sn = Math.sin(f.a) * Math.sign(f.fwd || 1);
+    const f = s.fork, c = dcos(f.a) * Math.sign(f.fwd || 1), sn = dsin(f.a) * Math.sign(f.fwd || 1);
     for (const w of s.workers) {
       if (w.down > 0) continue;
       const dx = w.x - f.x, dy = w.y - f.y, lx = dx * c + dy * sn, ly = -dx * sn + dy * c;
@@ -223,6 +223,7 @@ export function createAutopilot() {
     if (!grid || gridKey !== s.obs) { grid = buildGrid(s); gridKey = s.obs; st.mode = 'plan'; }
     st.hornCd -= 1 / 60; st.timer -= 1 / 60;
     let g = st.tgt;
+    if (st.mode === 'act' && f.actBuf > 0) { out.throttle = 0.12; return out; } // press is held by the sim; keep rolling in
     if (st.mode === 'act') {
       // one tick after pressing: did it work?
       const ok = g.kind === 'dock' ? !f.carry || f.carry.sku !== st.carrySku : !!f.carry;
@@ -232,11 +233,11 @@ export function createAutopilot() {
         const nx = choose(s), goal = nx && nx.F ? poseAt(nx, nx.pre) : null;
         st.backA = null;
         if (goal) {
-          const dx = goal.x - f.x, dy = goal.y - f.y, L = Math.hypot(dx, dy) || 1;
+          const dx = goal.x - f.x, dy = goal.y - f.y, L = dhypot(dx, dy) || 1;
           const opts = [[-g.n.y, g.n.x], [g.n.y, -g.n.x], [g.n.x, g.n.y]];
           let best = null, bd = -2;
           for (const [ox, oy] of opts) { const d = (ox * dx + oy * dy) / L; if (d > bd) { bd = d; best = [ox, oy]; } }
-          st.backA = Math.atan2(best[1], best[0]);
+          st.backA = datan2(best[1], best[0]);
         }
       }
       st.mode = 'backout'; st.timer = 2.4;
@@ -250,13 +251,31 @@ export function createAutopilot() {
     if (slow && st.hornCd <= 0) { out.horn = true; st.hornCd = 1.6; }
 
     if (st.mode === 'stash') {
-      // carrying something nobody wants: set it down where we are, or roll forward and try again
-      if (!f.carry) { st.mode = 'plan'; return out; }
+      // carrying something nobody wants: find an open bit of floor and set it down there
+      if (!f.carry) { st.mode = 'plan'; st.stash = null; return out; }
       const anyNeed = s.trucks.some(t => (t.state === 'docked' || t.state === 'arriving') && remaining(t).includes(f.carry.sku));
-      if (anyNeed) { st.mode = 'plan'; return out; }
-      if (Math.abs(f.fwd) < 4 && s.tick % 20 === 0) { out.action = true; }
-      out.throttle = Math.abs(f.fwd) < 4 && s.tick % 40 < 20 ? 0.25 : 0;
-      if (s.tick % 120 === 0) { st.mode = 'plan'; }
+      if (anyNeed) { st.mode = 'plan'; st.stash = null; return out; }
+      const o = actionOutcome(s);
+      if (o.kind === 'floor') { if (Math.abs(f.fwd) < 4 && f.actCd <= 0) out.action = true; return out; }
+      if (!st.stash || st.timer <= 0) {
+        st.stash = null;
+        let best = null;
+        for (const y of [500, 545, 630]) for (let x = 100; x <= W - 100; x += 46) {
+          if (s.floor.some(p => Math.abs(p.x - x) < 44 && Math.abs(p.y - y) < 44)) continue;
+          if (s.obs.some(b => b.k === 'pillar' && Math.abs(b.x + 8 - x) < 44 && Math.abs(b.y + 8 - y) < 44)) continue;
+          const d = Math.abs(x - f.x) + Math.abs(y - f.y) + (st.stashBad === x * 1000 + y ? 1e6 : 0);
+          if (d > 30 && (!best || d < best.d)) best = { x, y, d };
+        }
+        const p = best && astar(s, f.x, f.y, best.x, best.y);
+        if (!p) { st.mode = 'unstick'; st.timer = 0.5; st.steerSign = -st.steerSign; return out; }
+        st.stash = { path: p, key: best.x * 1000 + best.y }; st.timer = 8;
+      }
+      const p = st.stash.path, end = p[p.length - 1];
+      const r = pursue(s, p, 0, clamp(22 + Math.abs(f.fwd) * 0.22, 22, 52));
+      const dEnd = dhypot(end.x - f.x, end.y - f.y);
+      if (dEnd < 10) { out.throttle = 0; if (Math.abs(f.fwd) < 4) { st.stashBad = st.stash.key; st.stash = null; } return out; }
+      const vT = r.behind ? 30 : Math.max(22, Math.min(110, Math.sqrt(2 * 300 * dEnd) + 10, 150 - (r.ang || 0) * 150));
+      out.steer = r.steer; out.throttle = vT / 135;
       return out;
     }
 
@@ -276,7 +295,7 @@ export function createAutopilot() {
         if (Math.abs(err) < 0.3 || proj > far || st.timer <= 0) { out.throttle = 0.3; st.mode = 'plan'; st.backA = null; }
         return out;
       }
-      const tgtA = g && g.n ? Math.atan2(-g.n.y, -g.n.x) : f.a;
+      const tgtA = g && g.n ? datan2(-g.n.y, -g.n.x) : f.a;
       const err = wrapA(tgtA - f.a);
       out.throttle = -0.8; out.steer = clamp(-err * 3, -1, 1);
       if ((st.backA == null && proj > (g && g.kind === 'dock' ? 70 : 54)) || st.timer <= 0) { out.throttle = 0; st.mode = 'plan'; st.backA = null; }
@@ -289,12 +308,12 @@ export function createAutopilot() {
       const r = pursue(s, p, st.pi, ld);
       st.pi = st.seg;
       const end = p[p.length - 1];
-      const dEnd = Math.hypot(end.x - f.x, end.y - f.y);
+      const dEnd = dhypot(end.x - f.x, end.y - f.y);
       // look ahead for the next bend
       let bend = 0;
       if (st.pi < p.length - 1) {
-        const a0 = Math.atan2(p[st.pi].y - f.y, p[st.pi].x - f.x), a1 = Math.atan2(p[st.pi + 1].y - p[st.pi].y, p[st.pi + 1].x - p[st.pi].x);
-        bend = Math.abs(wrapA(a1 - a0)) * clamp(1 - Math.hypot(p[st.pi].x - f.x, p[st.pi].y - f.y) / 120, 0, 1);
+        const a0 = datan2(p[st.pi].y - f.y, p[st.pi].x - f.x), a1 = datan2(p[st.pi + 1].y - p[st.pi].y, p[st.pi + 1].x - p[st.pi].x);
+        bend = Math.abs(wrapA(a1 - a0)) * clamp(1 - dhypot(p[st.pi].x - f.x, p[st.pi].y - f.y) / 120, 0, 1);
       }
       let vT = Math.min(150, Math.sqrt(2 * 380 * dEnd) + 18, Math.max(55, 150 - bend * 60), 150 - Math.abs(r.steer) * 80);
       vT = Math.min(vT, Math.sqrt(2 * (s.ice.length ? 200 : 380) * Math.max(0, dEnd - 10)) + 30);
@@ -308,7 +327,7 @@ export function createAutopilot() {
       if (st.push > 0.5) { st.push = 0; st.stuck++; st.mode = 'unstick'; st.timer = 0.5; st.steerSign = -Math.sign(f.steer || 1); return out; }
       st.progT += 1 / 60;
       if (st.progT > 1.1) {
-        const moved = Math.hypot(f.x - st.px, f.y - st.py);
+        const moved = dhypot(f.x - st.px, f.y - st.py);
         st.progT = 0; st.px = f.x; st.py = f.y;
         if (moved < 6) { st.stuck++; st.mode = 'unstick'; st.timer = 0.55; st.steerSign = -Math.sign(f.steer || 1); return out; }
       }
@@ -320,13 +339,18 @@ export function createAutopilot() {
     if (st.mode === 'approach') {
       const proj = (f.x - g.F.x) * g.n.x + (f.y - g.F.y) * g.n.y;
       const lat = (f.x - g.F.x) * -g.n.y + (f.y - g.F.y) * g.n.x;
-      const herr = wrapA(Math.atan2(-g.n.y, -g.n.x) - f.a);
+      const herr = wrapA(datan2(-g.n.y, -g.n.x) - f.a);
       const aimD = Math.max(g.final - 6, proj - 22);
       const aim = poseAt(g, aimD);
       const r = steerTo(f, aim.x, aim.y);
       out.steer = r.steer;
       const vT = clamp((proj - g.final) * 2.4, 16, 70);
       out.throttle = r.behind ? 0.2 : vT / 150;
+      // press as soon as the sim says it would work (same rules the touch button label uses)
+      const o = actionOutcome(s);
+      const ready = g.kind === 'dock' ? o.kind === 'load' && o.door === g.door
+        : o.kind === 'lift' && o.best.kind === g.kind && o.best.ref.id === g.id && Math.abs(f.fwd) < 40;
+      if (ready) { out.throttle = 0; out.action = true; st.carrySku = f.carry && f.carry.sku; st.mode = 'act'; return out; }
       if (proj <= g.final + 3.5 || (Math.abs(f.fwd) < 3 && proj <= g.final + 9 && st.progT > 0.4)) {
         if (Math.abs(lat) > 16 || Math.abs(herr) > 0.6) { st.retries++; st.mode = 'backout'; st.timer = 1.4; return out; }
         out.throttle = 0; out.action = true; st.carrySku = f.carry && f.carry.sku; st.mode = 'act';
@@ -334,7 +358,7 @@ export function createAutopilot() {
       }
       st.progT += 1 / 60;
       if (st.progT > 1.6) {
-        const moved = Math.hypot(f.x - st.px, f.y - st.py); st.progT = 0; st.px = f.x; st.py = f.y;
+        const moved = dhypot(f.x - st.px, f.y - st.py); st.progT = 0; st.px = f.x; st.py = f.y;
         if (moved < 5) { st.retries++; st.mode = 'backout'; st.timer = 1.0; }
       }
       return out;

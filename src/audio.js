@@ -1,7 +1,7 @@
 // Synthesised sound. Nothing is loaded; every sound is built from oscillators and noise.
 export function createAudio() {
   let ac = null, master = null, comp = null, noiseBuf = null, muted = false;
-  let eng = null, beep = null, beepGain = null, scrape = null;
+  let eng = null, beep = null, beepGain = null, scrape = null, squeal = null;
   try { muted = localStorage.getItem('pr.muted') === '1'; } catch { }
 
   function init() {
@@ -34,6 +34,8 @@ export function createAudio() {
     const sf = ac.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 2400; sf.Q.value = 1.5;
     const sg = ac.createGain(); sg.gain.value = 0; sn.connect(sf); sf.connect(sg); sg.connect(master); sn.start();
     scrape = sg;
+    const qo = ac.createOscillator(), qg = ac.createGain(); qo.type = 'triangle'; qo.frequency.value = 1700; qg.gain.value = 0;
+    qo.connect(qg); qg.connect(master); qo.start(); squeal = { o: qo, g: qg };
   }
 
   const now = () => ac.currentTime;
@@ -62,13 +64,60 @@ export function createAudio() {
     for (const f of [233, 294, 349]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.97, t); o.frequency.linearRampToValueAtTime(f, t + 0.06); o.connect(lp); o.start(t); o.stop(t + dur + 0.05); }
   }
 
+  function diesel(t, dur, vol, f0, f1 = f0) { // chugging diesel: low saw through a low-pass, pulsed by a square LFO
+    const o = ac.createOscillator(), lp = ac.createBiquadFilter(), g = ac.createGain(), am = ac.createGain(), lfo = ac.createOscillator(), lg = ac.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f1, t + dur);
+    lp.type = 'lowpass'; lp.frequency.value = 260; lp.Q.value = 2;
+    lfo.type = 'square'; lfo.frequency.setValueAtTime(f0 / 3, t); lfo.frequency.linearRampToValueAtTime(f1 / 3, t + dur);
+    lg.gain.value = 0.35; am.gain.value = 0.65; lfo.connect(lg); lg.connect(am.gain);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.25);
+    g.gain.setValueAtTime(vol, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp); lp.connect(am); am.connect(g); g.connect(master);
+    o.start(t); lfo.start(t); o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+    noise(dur, vol * 0.5, 'lowpass', 300, 0.8, t, 0.3);
+  }
+
   const sfx = {
-    thunk(v = 1) { // pallet landing: low body thump + wood knock + a little dust hiss
+    // pallet landing: low body thump + an audible wood knock (200-400 Hz, so phone speakers carry it) + dust hiss.
+    // delay defaults to the renderer's 90 ms set-down so the sound lands when the pallet touches the floor.
+    thunk(v = 1, delay = 0.09) {
+      const t = now() + delay;
+      // level: clearly above a light bump, below a hard crash or a spill, well under the honks
+      tone('sine', 120, 42, 0.22, 0.26 * v, t);
+      tone('sine', 230, 125, 0.09, 0.21 * v, t);           // knock body
+      tone('triangle', 340, 180, 0.06, 0.12 * v, t);
+      noise(0.06, 0.26 * v, 'bandpass', 350, 1.5, t);        // knock thud
+      noise(0.05, 0.13 * v, 'bandpass', 800, 2.5, t);       // wood click
+      noise(0.25, 0.035 * v, 'lowpass', 900, 0.7, t + 0.02, 0.02);
+    },
+    seat(s = 60) { // empty forks seating against the rack: soft rubber stop, no metal
+      const v = Math.min(1, s / 110) * 0.7 + 0.3, t = now();
+      tone('sine', 150, 70, 0.1, 0.32 * v, t);
+      noise(0.05, 0.22 * v, 'bandpass', 420, 1.2, t);
+      tone('sine', 520, 480, 0.03, 0.05 * v, t);
+    },
+    dockBump(s = 80) { // dock lip with rubber bumpers: padded thud, no clank
+      const v = Math.min(1, s / 140) * 0.6 + 0.4, t = now();
+      tone('sine', 95, 40, 0.2, 0.6 * v, t);
+      tone('sine', 210, 120, 0.08, 0.32 * v, t);
+      noise(0.08, 0.4 * v, 'lowpass', 500, 0.8, t);
+    },
+    arrive() { // truck backing in: reverse beeper while it reverses (about 2.4 s) over a diesel idle
       const t = now();
-      tone('sine', 120, 42, 0.22, 0.7 * v, t);
-      tone('triangle', 240, 90, 0.09, 0.25 * v, t);
-      noise(0.07, 0.4 * v, 'bandpass', 700, 2.5, t);
-      noise(0.25, 0.08 * v, 'lowpass', 900, 0.7, t + 0.02, 0.02);
+      for (let i = 0; i < 5; i++) {
+        const b = t + 0.15 + i * 0.5, o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+        o.type = 'square'; o.frequency.value = 1180; f.type = 'bandpass'; f.frequency.value = 1180; f.Q.value = 3;
+        g.gain.setValueAtTime(0.0001, b); g.gain.exponentialRampToValueAtTime(0.06, b + 0.01);
+        g.gain.setValueAtTime(0.06, b + 0.24); g.gain.exponentialRampToValueAtTime(0.0001, b + 0.26);
+        o.connect(f); f.connect(g); g.connect(master); o.start(b); o.stop(b + 0.3);
+      }
+      diesel(t, 2.6, 0.07, 28);
+    },
+    depart() { // air brake release + diesel pulling away
+      const t = now();
+      noise(0.45, 0.2, 'highpass', 2800, 0.6, t, 0.005);   // pssssht
+      noise(0.2, 0.12, 'bandpass', 1400, 1.5, t + 0.02);
+      diesel(t + 0.3, 2.4, 0.13, 30, 62);
     },
     lift() { // hydraulic whine + chain clatter
       const t = now();
@@ -89,7 +138,6 @@ export function createAudio() {
     honk(level) { const t = now(); if (level === 1) horn(t, 0.42); else if (level === 2) { horn(t, 0.22); horn(t + 0.3, 0.3); } else horn(t, 1.1, 0.28); },
     myHorn() { const t = now(); for (const dt of [0, 0.18]) { tone('square', 415, 415, 0.13, 0.12, t + dt); tone('square', 523, 523, 0.13, 0.1, t + dt); } },
     brakes() { const t = now(); noise(0.5, 0.18, 'highpass', 3500, 0.5, t, 0.01); tone('sine', 60, 40, 0.3, 0.15, t); },
-    depart() { const t = now(); const o = tone('sawtooth', 38, 70, 2.4, 0.12, t); void o; noise(2.4, 0.07, 'lowpass', 300, 0.8, t, 0.4); },
     jingle() { // sleigh bells + bright arpeggio
       const t = now();
       for (let i = 0; i < 10; i++) noise(0.09, 0.12, 'bandpass', 7000 + Math.random() * 2500, 8, t + i * 0.055);
@@ -106,6 +154,7 @@ export function createAudio() {
     fail() { const t = now(); horn(t, 0.5, 0.2); [330, 262, 196].forEach((f, i) => tone('triangle', f, f, 0.4, 0.14, t + 0.5 + i * 0.3)); },
     win() { sfx.jingle(); const t = now() + 0.4; [523, 659, 784, 1047, 1319].forEach((f, i) => tone('triangle', f, f, 0.4, 0.12, t + i * 0.09)); },
   };
+  sfx['dock-bump'] = sfx.dockBump; // so main.js can play sim event names directly
 
   // ------------------------------------------------ music: a small sequencer, scheduled ahead on the audio clock
   // Original ostinato in G minor over Gm - Eb - Cm - D, with bass, hats and sleigh bells. Tempo and density follow the pressure.
@@ -169,15 +218,22 @@ export function createAudio() {
       const t = now();
       const sp = Math.min(1, Math.abs(o.speed) / 150);
       const on = o.active ? 1 : 0;
-      eng.o1.frequency.setTargetAtTime(42 + sp * 52 + o.throttle * 8, t, 0.08);
-      eng.o2.frequency.setTargetAtTime(21.3 + sp * 26 + o.throttle * 4, t, 0.08);
-      eng.lp.frequency.setTargetAtTime(260 + sp * 700 + Math.abs(o.throttle) * 220, t, 0.08);
-      eng.lfo.frequency.setTargetAtTime(10 + sp * 16, t, 0.1);
-      eng.g.gain.setTargetAtTime(on * (0.07 + sp * 0.09 + Math.abs(o.throttle) * 0.04), t, 0.06);
+      // throttle (-1..1, the player's input) revs and opens up the engine even before speed builds (and when pushing a wall)
+      const th = Math.min(1, Math.abs(o.throttle || 0));
+      eng.o1.frequency.setTargetAtTime(42 + sp * 52 + th * 22, t, 0.08);
+      eng.o2.frequency.setTargetAtTime(21.3 + sp * 26 + th * 11, t, 0.08);
+      eng.lp.frequency.setTargetAtTime(260 + sp * 700 + th * 520, t, 0.08);
+      eng.lp.Q.setTargetAtTime(3 + th * 3, t, 0.1);
+      eng.lfo.frequency.setTargetAtTime(10 + sp * 16 + th * 6, t, 0.1);
+      eng.g.gain.setTargetAtTime(on * (0.07 + sp * 0.08 + th * 0.07), t, 0.06);
       const rev = on && o.speed < -3 ? 1 : 0;
       const ph = (t % 0.9) < 0.45 ? 1 : 0;
       beepGain.gain.setTargetAtTime(rev * ph * 0.05, t, 0.006);
-      scrape.gain.setTargetAtTime(on * Math.min(0.12, o.scrape * 0.002), t, 0.04);
+      // scrape: sliding speed along a wall or rack in px/s (0 = no contact); noise grind plus a metal squeal
+      const sc = on * Math.min(1, Math.max(0, o.scrape || 0) / 70);
+      scrape.gain.setTargetAtTime(sc * 0.13, t, 0.04);
+      squeal.g.gain.setTargetAtTime(sc * sc * 0.035, t, 0.05);
+      squeal.o.frequency.setTargetAtTime(1500 + sc * 900 + Math.sin(t * 23) * 60, t, 0.05);
     },
   };
 }
