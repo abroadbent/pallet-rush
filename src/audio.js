@@ -1,0 +1,133 @@
+// Synthesised sound. Nothing is loaded; every sound is built from oscillators and noise.
+export function createAudio() {
+  let ac = null, master = null, comp = null, noiseBuf = null, muted = false;
+  let eng = null, beep = null, beepGain = null, scrape = null;
+  try { muted = localStorage.getItem('pr.muted') === '1'; } catch { }
+
+  function init() {
+    if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ac = new AC();
+    comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
+    master = ac.createGain(); master.gain.value = muted ? 0 : 0.8;
+    master.connect(comp); comp.connect(ac.destination);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 1.5, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // engine: LPG idle burble = two detuned saws through a low-pass, amplitude-modulated
+    const o1 = ac.createOscillator(), o2 = ac.createOscillator(), lp = ac.createBiquadFilter(), g = ac.createGain();
+    const lfo = ac.createOscillator(), lfoG = ac.createGain();
+    o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 42; o2.frequency.value = 21.3;
+    lp.type = 'lowpass'; lp.frequency.value = 320; lp.Q.value = 3;
+    g.gain.value = 0;
+    lfo.frequency.value = 11; lfoG.gain.value = 0.25; lfo.connect(lfoG);
+    const amp = ac.createGain(); amp.gain.value = 0.75; lfoG.connect(amp.gain);
+    o1.connect(lp); o2.connect(lp); lp.connect(amp); amp.connect(g); g.connect(master);
+    o1.start(); o2.start(); lfo.start();
+    eng = { o1, o2, lp, g, lfo };
+    // reversing alarm
+    beep = ac.createOscillator(); beep.type = 'square'; beep.frequency.value = 1040;
+    beepGain = ac.createGain(); beepGain.gain.value = 0;
+    const bf = ac.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = 1040; bf.Q.value = 4;
+    beep.connect(bf); bf.connect(beepGain); beepGain.connect(master); beep.start();
+    // scrape loop (noise), used when grinding along a rack
+    const sn = ac.createBufferSource(); sn.buffer = noiseBuf; sn.loop = true;
+    const sf = ac.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 2400; sf.Q.value = 1.5;
+    const sg = ac.createGain(); sg.gain.value = 0; sn.connect(sf); sf.connect(sg); sg.connect(master); sn.start();
+    scrape = sg;
+  }
+
+  const now = () => ac.currentTime;
+  function env(g, t, a, peak, dur, end = 0.0001) {
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(end, t + dur);
+  }
+  function tone(type, f0, f1, dur, vol, t = now(), dest = master) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    env(g, t, 0.005, vol, dur); o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
+    return o;
+  }
+  function noise(dur, vol, type, freq, q = 1, t = now(), a = 0.004) {
+    const n = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    n.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q;
+    env(g, t, a, vol, dur); n.connect(f); f.connect(g); g.connect(master);
+    n.start(t, Math.random() * 0.8); n.stop(t + dur + 0.05);
+    return f;
+  }
+  function horn(t, dur, vol = 0.22) {
+    // air horn: two detuned saws, a fifth-ish apart, through a resonant low-pass
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500; lp.Q.value = 2;
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.03);
+    g.gain.setValueAtTime(vol, t + dur - 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    lp.connect(g); g.connect(master);
+    for (const f of [233, 294, 349]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.97, t); o.frequency.linearRampToValueAtTime(f, t + 0.06); o.connect(lp); o.start(t); o.stop(t + dur + 0.05); }
+  }
+
+  const sfx = {
+    thunk(v = 1) { // pallet landing: low body thump + wood knock + a little dust hiss
+      const t = now();
+      tone('sine', 120, 42, 0.22, 0.7 * v, t);
+      tone('triangle', 240, 90, 0.09, 0.25 * v, t);
+      noise(0.07, 0.4 * v, 'bandpass', 700, 2.5, t);
+      noise(0.25, 0.08 * v, 'lowpass', 900, 0.7, t + 0.02, 0.02);
+    },
+    lift() { // hydraulic whine + chain clatter
+      const t = now();
+      const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(330, t + 0.32);
+      f.type = 'lowpass'; f.frequency.value = 900; env(g, t, 0.03, 0.09, 0.36);
+      o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 0.4);
+      noise(0.3, 0.05, 'bandpass', 3000, 3, t, 0.03);
+      tone('sine', 90, 60, 0.12, 0.35, t + 0.02);
+      noise(0.05, 0.18, 'bandpass', 1200, 3, t);
+    },
+    bump(s) { // metal clank sized by impact speed
+      const v = Math.min(1, s / 120), t = now();
+      for (const [f, d] of [[180, 0.25], [431, 0.18], [977, 0.12], [1490, 0.08]]) tone('sine', f, f * 0.98, d * (0.6 + v), 0.25 * v + 0.05, t);
+      noise(0.08, 0.35 * v + 0.05, 'highpass', 1800, 0.8, t);
+      tone('sine', 80, 45, 0.18, 0.5 * v, t);
+    },
+    honk(level) { const t = now(); if (level === 1) horn(t, 0.42); else if (level === 2) { horn(t, 0.22); horn(t + 0.3, 0.3); } else horn(t, 1.1, 0.28); },
+    myHorn() { const t = now(); for (const dt of [0, 0.18]) { tone('square', 415, 415, 0.13, 0.12, t + dt); tone('square', 523, 523, 0.13, 0.1, t + dt); } },
+    brakes() { const t = now(); noise(0.5, 0.18, 'highpass', 3500, 0.5, t, 0.01); tone('sine', 60, 40, 0.3, 0.15, t); },
+    depart() { const t = now(); const o = tone('sawtooth', 38, 70, 2.4, 0.12, t); void o; noise(2.4, 0.07, 'lowpass', 300, 0.8, t, 0.4); },
+    jingle() { // sleigh bells + bright arpeggio
+      const t = now();
+      for (let i = 0; i < 10; i++) noise(0.09, 0.12, 'bandpass', 7000 + Math.random() * 2500, 8, t + i * 0.055);
+      [523, 659, 784, 1047].forEach((f, i) => { tone('triangle', f, f, 0.32, 0.16, t + i * 0.08); tone('sine', f * 2, f * 2, 0.2, 0.05, t + i * 0.08); });
+    },
+    short() { const t = now(); [392, 370, 349, 294].forEach((f, i) => tone('sawtooth', f, f * (i === 3 ? 0.92 : 1), i === 3 ? 0.6 : 0.22, 0.1, t + i * 0.24)); },
+    reject() { const t = now(); tone('square', 140, 120, 0.22, 0.14, t); tone('square', 147, 126, 0.22, 0.1, t); },
+    miss() { const t = now(); tone('square', 220, 200, 0.06, 0.06, t); noise(0.05, 0.08, 'bandpass', 2000, 2, t); },
+    load() { const t = now(); tone('triangle', 660, 660, 0.12, 0.13, t + 0.05); tone('triangle', 990, 990, 0.18, 0.12, t + 0.12); },
+    oops() { const t = now(); tone('square', 600, 300, 0.3, 0.12, t); noise(0.2, 0.15, 'bandpass', 1500, 1, t); },
+    click() { const t = now(); tone('square', 1200, 900, 0.03, 0.05, t); },
+    spill() { const t = now(); for (let i = 0; i < 6; i++) { tone('sine', 140 + Math.random() * 80, 60, 0.16, 0.3, t + i * 0.06); noise(0.06, 0.2, 'bandpass', 600 + Math.random() * 600, 2, t + i * 0.06); } },
+    start() { const t = now(); [392, 523, 659].forEach((f, i) => tone('triangle', f, f, 0.18, 0.12, t + i * 0.1)); },
+    fail() { const t = now(); horn(t, 0.5, 0.2); [330, 262, 196].forEach((f, i) => tone('triangle', f, f, 0.4, 0.14, t + 0.5 + i * 0.3)); },
+    win() { sfx.jingle(); const t = now() + 0.4; [523, 659, 784, 1047, 1319].forEach((f, i) => tone('triangle', f, f, 0.4, 0.12, t + i * 0.09)); },
+  };
+
+  return {
+    init,
+    get ready() { return !!ac; },
+    get muted() { return muted; },
+    setMuted(m) { muted = m; try { localStorage.setItem('pr.muted', m ? '1' : '0'); } catch { } if (master) master.gain.setTargetAtTime(m ? 0 : 0.8, now(), 0.05); },
+    play(name, ...a) { if (!ac || muted) return; try { sfx[name] && sfx[name](...a); } catch { } },
+    // continuous sounds, called every frame
+    update(o) {
+      if (!ac) return;
+      const t = now();
+      const sp = Math.min(1, Math.abs(o.speed) / 150);
+      const on = o.active ? 1 : 0;
+      eng.o1.frequency.setTargetAtTime(42 + sp * 52 + o.throttle * 8, t, 0.08);
+      eng.o2.frequency.setTargetAtTime(21.3 + sp * 26 + o.throttle * 4, t, 0.08);
+      eng.lp.frequency.setTargetAtTime(260 + sp * 700 + Math.abs(o.throttle) * 220, t, 0.08);
+      eng.lfo.frequency.setTargetAtTime(10 + sp * 16, t, 0.1);
+      eng.g.gain.setTargetAtTime(on * (0.07 + sp * 0.09 + Math.abs(o.throttle) * 0.04), t, 0.06);
+      const rev = on && o.speed < -3 ? 1 : 0;
+      const ph = (t % 0.9) < 0.45 ? 1 : 0;
+      beepGain.gain.setTargetAtTime(rev * ph * 0.05, t, 0.006);
+      scrape.gain.setTargetAtTime(on * Math.min(0.12, o.scrape * 0.002), t, 0.04);
+    },
+  };
+}

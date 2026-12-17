@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Pallet Rush</title>
+<meta name="claude:search" content="Pallet Rush is a top-down arcade forklift game set in a distribution warehouse during the holiday rush. You pick pallets from the racks and load them onto trucks at the dock doors before each truck leaves. It has six shifts, keyboard, touch and gamepad controls, and a night-shift warehouse look with string lights and snow at the docks. Similar to delivery and time-management arcade games.">
+<meta name="theme-color" content="#0d1320">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Saira+Stencil+One&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d1320;--panel:#141c2c;--ink:#f3f1ea;--dim:#a9b1c2;--y:#f5b70f;--r:#e0453a;--g:#3fd16b;--line:#2a3550;
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;overscroll-behavior:none}
+body{font:500 17px/1.4 "Barlow Condensed","Arial Narrow",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+svg.i{width:1em;height:1em;vertical-align:-.12em;fill:currentColor}
+
+/* HUD */
+#hud{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:10px;padding:calc(6px + var(--sat)) calc(10px + var(--sar)) 6px calc(10px + var(--sal));
+  background:linear-gradient(#0d1320f2,#0d1320d9);border-bottom:2px solid #000;z-index:5;flex-wrap:wrap}
+#hud[hidden]{display:none}
+.who{display:flex;flex-direction:column;line-height:1.05;min-width:96px}
+.who b{font:800 13px/1 "Barlow Condensed";letter-spacing:.04em;color:var(--y)}
+.who span{font-weight:700;font-size:19px;white-space:nowrap}
+.who small{font-size:13px;color:var(--dim)}
+#board{display:flex;gap:6px;flex:1;justify-content:center;flex-wrap:nowrap;order:2}
+.door{position:relative;display:flex;align-items:center;gap:5px;background:#1b2436;border:1.5px solid var(--line);border-radius:7px;padding:3px 7px 6px 5px;min-width:96px;height:40px;overflow:hidden}
+.door .n{font:800 20px/1 "Barlow Condensed";width:16px;text-align:center;color:#cfd6e4}
+.door .it{display:flex;gap:3px}
+.chip{width:21px;height:21px;border-radius:4px;display:grid;place-items:center;font-size:14px;color:#fff;position:relative}
+.chip.ok{opacity:.32}.chip.ok::after{content:"";position:absolute;inset:2px 6px 6px 6px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(40deg)}
+.door .sec{margin-left:auto;font:800 18px/1 "Barlow Condensed";font-variant-numeric:tabular-nums;min-width:22px;text-align:right}
+.door .bar{position:absolute;left:0;right:0;bottom:0;height:4px;background:#0006}
+.door .bar i{display:block;height:100%;background:var(--g);transition:background .2s}
+.door.warn{border-color:#ffb02e}.door.warn .bar i{background:#ffb02e}
+.door.hot{border-color:var(--r);animation:hot .5s steps(2) infinite}.door.hot .bar i{background:var(--r)}.door.hot .sec{color:#ff8a7c}
+@keyframes hot{50%{background:#3a1616}}
+.door.idle{opacity:.55}.door.idle .it{color:var(--dim);font-size:14px}
+.door.want{box-shadow:0 0 0 2px var(--g) inset}
+.right{display:flex;align-items:center;gap:8px;order:3;margin-left:auto}
+#score{font:800 26px/1 "Barlow Condensed";font-variant-numeric:tabular-nums;min-width:70px;text-align:right}
+#strikes{display:flex;gap:4px}
+#strikes i{width:13px;height:13px;border-radius:50%;background:#2a3550;border:2px solid #000}
+#strikes i.x{background:var(--r);box-shadow:0 0 8px var(--r)}
+.ib{width:40px;height:40px;border-radius:8px;background:#1b2436;border:1.5px solid var(--line);display:grid;place-items:center;font-size:20px}
+.ib:active{transform:translateY(1px)}
+@media (max-width:760px){#board{order:4;flex-basis:100%;justify-content:flex-start;overflow-x:auto}.door{min-width:0;flex:1 1 0}.door .sec{font-size:16px}.chip{width:18px;height:18px;font-size:12px}}
+@media (max-height:520px){#hud{flex-wrap:nowrap;padding-top:calc(4px + var(--sat));padding-bottom:4px;gap:6px}#board{order:2;flex-basis:auto;overflow-x:auto}
+  .who{min-width:0}.who span{font-size:16px}.who small{display:none}.door{height:34px;padding:2px 5px 5px 4px;min-width:0}.door .n{font-size:17px;width:12px}
+  .chip{width:17px;height:17px;font-size:11px}.door .sec{font-size:15px;min-width:16px}.door.idle .it{font-size:12px}#score{font-size:21px;min-width:48px}.ib{width:34px;height:34px;font-size:16px}#strikes i{width:11px;height:11px}}
+
+/* toasts and tips */
+#toast{position:fixed;left:50%;top:calc(var(--hud,60px) + 12px);transform:translateX(-50%);z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:6px}
+#toast div{background:#0d1320ee;border:1.5px solid var(--line);border-left:4px solid var(--y);padding:6px 12px;border-radius:6px;font-weight:700;font-size:17px;animation:tin .18s ease-out;white-space:nowrap}
+@keyframes tin{from{transform:translateY(-6px);opacity:0}}
+#tip{position:fixed;left:50%;bottom:calc(18px + var(--sab));transform:translateX(-50%);z-index:4;background:#0d1320e6;border:1.5px solid var(--y);border-radius:8px;padding:8px 14px;font-weight:700;font-size:18px;text-align:center;max-width:min(92vw,560px);pointer-events:none}
+#tip kbd{font:800 14px "Barlow Condensed";background:var(--y);color:#111;border-radius:4px;padding:1px 6px;margin:0 2px}
+body.touch #tip{bottom:auto;top:calc(var(--hud,60px) + 56px)}
+
+/* touch controls */
+#tz{position:fixed;left:0;bottom:0;width:58%;top:var(--hud,60px);z-index:3;display:none}
+body.touch #tz{display:block}
+#sb,#sk{position:fixed;left:0;top:0;pointer-events:none;opacity:0;transition:opacity .12s}
+#sb{width:112px;height:112px;border-radius:50%;border:3px solid #ffffff55;background:#0d132055}
+#sk{width:52px;height:52px;border-radius:50%;background:var(--y);box-shadow:0 3px 0 #a87a00,0 0 0 3px #0008}
+#tz.on #sb,#tz.on #sk{opacity:1}
+#tzhint{position:absolute;left:calc(24px + var(--sal));bottom:calc(30px + var(--sab));width:112px;height:112px;border-radius:50%;border:3px dashed #ffffff40;display:grid;place-items:center;font-weight:700;color:#ffffff90;text-align:center;font-size:15px;line-height:1.1}
+#tz.on #tzhint{display:none}
+.tb{position:fixed;z-index:4;display:none;border-radius:50%;font:800 19px/1 "Barlow Condensed";letter-spacing:.03em;place-items:center;border:3px solid #000;box-shadow:0 5px 0 #0009}
+body.touch .tb{display:grid}
+.tb.down{transform:translateY(4px);box-shadow:0 1px 0 #0009}
+#act{right:calc(22px + var(--sar));bottom:calc(28px + var(--sab));width:104px;height:104px;background:var(--y);color:#141414}
+#act.go{background:var(--g)}
+#hornb{right:calc(136px + var(--sar));bottom:calc(36px + var(--sab));width:60px;height:60px;background:#2b3650;color:#fff;font-size:15px}
+
+/* screens */
+.scr{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal));background:radial-gradient(ellipse at 50% 30%,#0d1320aa,#0d1320f2 70%);overflow:auto;touch-action:pan-y}
+.scr[hidden]{display:none}
+.card{width:min(100%,880px);background:var(--panel);border:2px solid #000;border-radius:14px;box-shadow:0 0 0 2px var(--line),0 20px 60px #000a;padding:22px clamp(16px,4vw,34px);position:relative}
+.logo{font:400 clamp(46px,9vw,92px)/.9 "Saira Stencil One",Impact,sans-serif;color:var(--y);margin:0;text-shadow:0 4px 0 #6b4f00,0 8px 24px #000}
+.logo span{color:var(--r);text-shadow:0 4px 0 #6d1810,0 8px 24px #000}
+.sub{color:var(--dim);font-size:19px;margin:8px 0 18px;max-width:60ch}
+.shifts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:620px){.shifts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sh{text-align:left;background:#1b2436;border:2px solid var(--line);border-radius:10px;padding:10px 12px;min-height:84px;display:flex;flex-direction:column;gap:2px;transition:transform .08s,border-color .1s}
+.sh:hover:not([disabled]){border-color:var(--y);transform:translateY(-2px)}
+.sh b{font:800 13px "Barlow Condensed";color:var(--y);letter-spacing:.04em}
+.sh span{font-weight:700;font-size:21px;line-height:1.1}
+.sh small{color:var(--dim);font-size:14px}
+.sh[disabled]{opacity:.45;cursor:not-allowed}
+.stars{color:#3a4560;font-size:17px;letter-spacing:2px}.stars .on{color:var(--y)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;align-items:center}
+.btn{background:var(--y);color:#141414;font-weight:800;font-size:20px;padding:10px 20px;border-radius:9px;border:2px solid #000;box-shadow:0 4px 0 #8a6500;min-height:48px}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #8a6500}
+.btn.alt{background:#24304a;color:var(--ink);box-shadow:0 4px 0 #0b0f18}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;color:var(--dim);font-size:16px;margin-top:16px}
+.keys[hidden]{display:none}
+.keys kbd{font:800 14px "Barlow Condensed";background:#24304a;color:var(--ink);border-radius:4px;padding:1px 7px;border-bottom:2px solid #000;white-space:nowrap}
+.brief h2{font:800 clamp(34px,6vw,54px)/1 "Barlow Condensed";margin:0 0 6px}
+.brief .tag{font:800 15px "Barlow Condensed";color:var(--y);letter-spacing:.05em}
+.facts{display:flex;gap:18px;flex-wrap:wrap;margin:14px 0 4px}
+.facts div{display:flex;flex-direction:column}.facts b{font:800 30px/1 "Barlow Condensed"}.facts small{color:var(--dim)}
+.res h2{font:800 clamp(36px,7vw,60px)/1 "Barlow Condensed";margin:4px 0}
+.big-stars{font-size:52px;letter-spacing:6px;color:#3a4560;line-height:1}.big-stars .on{color:var(--y);text-shadow:0 0 18px #f5b70f88}
+.tbl{display:grid;grid-template-columns:1fr auto;gap:4px 16px;margin-top:12px;font-size:19px;max-width:360px}
+.tbl b{text-align:right;font-variant-numeric:tabular-nums}
+.note{color:var(--dim);font-size:15px;margin-top:10px}
+#dbg{position:fixed;right:8px;bottom:8px;z-index:20;font:12px/1.3 ui-monospace,monospace;background:#000b;color:#9f9;padding:6px 8px;border-radius:6px;white-space:pre;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<header id="hud" hidden>
+  <div class="who"><b id="hShift">SHIFT 1</b><span id="hName">Early Bird</span><small id="hLeft"></small></div>
+  <div id="board" aria-label="Dock board"></div>
+  <div class="right">
+    <div id="strikes" title="Trucks that left short. Three ends the shift."><i></i><i></i><i></i></div>
+    <div id="score">0</div>
+    <button class="ib" id="bMute" aria-label="Sound">🔊</button>
+    <button class="ib" id="bPause" aria-label="Pause">II</button>
+  </div>
+</header>
+<div id="toast" aria-live="polite"></div>
+<div id="tip" hidden></div>
+
+<div id="tz"><div id="tzhint">drag<br>to drive</div></div>
+<div id="sb"></div><div id="sk"></div>
+<button class="tb" id="hornb" aria-label="Horn">HORN</button>
+<button class="tb" id="act" aria-label="Lift or drop">LIFT</button>
+
+<section class="scr" id="sTitle" hidden>
+  <div class="card">
+    <h1 class="logo">PALLET <span>RUSH</span></h1>
+    <p class="sub">Holiday peak at the distribution center. Pick pallets off the racks and load every truck before it pulls out. Three trucks leave short and your shift is over.</p>
+    <div class="shifts" id="shiftList"></div>
+    <div class="keys" id="keysHelp">
+      <kbd>W A S D / arrows</kbd><span>Drive. The rear wheels steer, so the tail swings wide.</span>
+      <kbd>Space</kbd><span>Lift a pallet when the forks are in it, or set it down. At a door, it loads the truck.</span>
+      <kbd>H</kbd><span>Horn. Pickers step aside.</span>
+      <kbd>P / Esc</kbd><span>Pause</span>
+    </div>
+    <div class="keys" id="touchHelp" hidden>
+      <kbd>Left thumb</kbd><span>Drag toward where you want to go. Drag behind you to back up.</span>
+      <kbd>LIFT</kbd><span>Lift, set down, or load the truck at a door.</span>
+      <kbd>HORN</kbd><span>Pickers step aside.</span>
+    </div>
+  </div>
+</section>
+
+<section class="scr" id="sBrief" hidden>
+  <div class="card brief">
+    <div class="tag" id="bTag">SHIFT 1</div>
+    <h2 id="bName">Early Bird</h2>
+    <p class="sub" id="bText"></p>
+    <div class="facts" id="bFacts"></div>
+    <div class="row"><button class="btn" id="bGo">Clock in</button><button class="btn alt" id="bBack">Back</button></div>
+    <p class="note" id="bNote"></p>
+  </div>
+</section>
+
+<section class="scr" id="sPause" hidden>
+  <div class="card">
+    <h2 class="logo" style="font-size:clamp(40px,8vw,70px)">PAUSED</h2>
+    <div class="row">
+      <button class="btn" id="pResume">Resume</button>
+      <button class="btn alt" id="pRestart">Restart shift</button>
+      <button class="btn alt" id="pAuto">Let autopilot drive</button>
+      <button class="btn alt" id="pMenu">Shift menu</button>
+    </div>
+  </div>
+</section>
+
+<section class="scr" id="sRes" hidden>
+  <div class="card res">
+    <div class="tag" id="rTag" style="font:800 15px 'Barlow Condensed';color:var(--y)">SHIFT 1</div>
+    <h2 id="rTitle">Shift complete</h2>
+    <div class="big-stars" id="rStars"></div>
+    <div class="tbl" id="rTbl"></div>
+    <p class="note" id="rNote"></p>
+    <div class="row"><button class="btn" id="rNext">Next shift</button><button class="btn alt" id="rRetry">Retry</button><button class="btn alt" id="rMenu">Shift menu</button></div>
+  </div>
+</section>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
